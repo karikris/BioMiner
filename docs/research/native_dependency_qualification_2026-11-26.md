@@ -102,3 +102,43 @@ candidate in three new dependency-only environments. All three
 `uv pip check` runs passed. These environments use public PyArrow and
 DuckDB wheels and contain no BioMiner application wheel. They support
 the bounded synthetic comparisons in Phase 3.
+
+## Phase 3 · Paired results and upgrade decision
+
+Ran the baseline first, then each candidate independently. **18 fixture
+commands passed and all 12 comparison checks passed.** The run retained
+each output, exit status, fixture and comparison digest. The result
+manifest SHA-256 is
+`d735ad35b4b0f725105501b90784c03aefe8f0d30d309c97f8fe23f8532111b1`.
+
+- Fourteen ordinary Pydantic Python and JSON cases matched. They cover
+  field omission, explicit null, alias and extra fields, missing values,
+  and valid and invalid URL inputs. Round-trip and cross-read checks
+  matched Parquet schema, nulls, row order, row groups, batch boundaries,
+  numeric results, and DuckDB schema and rows after reopening each file.
+- The Polars and Arrow S3 clients read the same synthetic Parquet object
+  over loopback HTTPS. Each accepted the trusted issuer and rejected
+  untrusted issuer and wrong-host cases. The separate Arrow and system
+  libpq TLS checks matched in all three fixture environments.
+- The 200,000-row streaming sort spilled and returned the same ordered
+  result in both Polars versions. At a 1 MB disk limit both rejected the
+  operation. Polars 2.0.0 surfaced `RuntimeError` and emitted a panic
+  diagnostic. Polars 2.2.0 surfaced `ComputeError` through its upstream
+  abort mapping. Sampled spill-file visibility differed in that run.
+  Both fixture scratch directories were cleaned. BioMiner's supervisor
+  uses the worker return code for its status. Its installed supervisor
+  path remains untested in this run. [Upstream abort mapping](https://github.com/pola-rs/polars/blob/08b2814c/crates/polars-python/src/utils.rs#L137-L156).
+- Mixed integer/float arithmetic matched. Eager string-plus-integer
+  arithmetic returned a string in 2.0.0 and raised
+  `InvalidOperationError` in 2.2.0. This is a documented upstream change.
+  [Polars 2.1.0 breaking changes](https://github.com/pola-rs/polars/releases/tag/py-2.1.0).
+
+**Both upgrades remain deferred.** The Arrow 26 cohort policy blocked
+fresh profile assembly and the full BioMiner application suite, installed
+CLI smoke tests, and combined native candidate remain unrun. The fixture
+environments establish dependency behavior only. The next step is to
+review the exact Arrow 26 cohort transformations, build receipt, and
+source attestation under the native policy, then assemble and freeze
+fresh profiles and run the remaining application gates. Qualification
+must also review the local Polars artifact's target-specific graph before
+adding a native wheel override.
