@@ -49,3 +49,56 @@ maintainer-confirmed Pydantic issues.
   [QUIC advisory](https://rustsec.org/advisories/RUSTSEC-2026-0524.html),
   [QUIC UDP advisory](https://rustsec.org/advisories/RUSTSEC-2026-0538.html),
   [rustix advisory](https://rustsec.org/advisories/RUSTSEC-2026-0486.html).
+
+## Phase 2 · Artifact preparation and native gate
+
+Verified the retained Astral interpreter against the official archive
+(3,518 matched files), CPython 3.14.7, OpenSSL 3.5.9, and the reviewed
+Ubuntu OpenSSL and libpq package origins and floors. Built fresh BioMiner
+application wheels for the baseline and Pydantic project configurations.
+The Pydantic and publisher Polars candidate locks both pass
+`uv lock --check --offline`. Each changes two distribution records,
+with the corresponding project minimum and no other changes.
+
+Both native profile assemblies stopped before producing a profile.
+The first attempt referenced a stale mutable lock path in the Psycopg
+receipt. The retry used the already-preserved build receipt and advanced
+to the Arrow 26 cohort check, which returned
+`Arrow 26 cohort reviewed source transformations are pending`.
+The retained raw build receipt and source attestation were available.
+The policy still has closed cohort transformation, build-receipt, and
+attestation pins. This run leaves those gates in force. Fresh frozen
+profiles, development environments, and installed generations therefore
+remain unavailable. [Admission check](../../scripts/native_runtime.py).
+
+The pure pytest executor passed **324 policy controls** in
+`tests/test_native_runtime.py`, `tests/test_assemble_native_profile.py`
+and `tests/test_development_runtime.py`. An initial run with a scratch
+directory outside the accepted roots produced 20 path-related failures.
+The rerun under a fresh `/tmp` directory passed the same selection.
+
+Built the Linux x86-64 Polars runtime wheel
+`2.2.0+biominer.ad24a38befba` from the pinned upstream source using
+Rust `nightly-2026-09-01`, maturin 1.15.0, the release profile and
+release CPU flags. Its SHA-256 is
+`e78e7ecf69ba1d1fdeb5c670be79fa1356072f41a3dff7c3ed3d65c597273661`.
+Every wheel RECORD hash and size passed. The embedded SBOM and Cargo lock
+list `quinn-proto` 0.11.19 and `quinn-udp` 0.5.16. The 451-entry OSV
+recheck returned no matches for those versions. The Linux Cargo tree and
+actual compile log omit the QUIC crates, so this wheel provides no
+HTTP/3 compatibility evidence. Its SBOM covers extra target-specific
+components beyond the Linux build. The local wheel is reserved for
+fixture evaluation pending native-profile qualification.
+
+The upstream 35-day publication-age rule rejected the `rustix` 1.1.6
+update. The retained 1.1.4 entry covers four exact callers in the rebuilt
+wheel's graph. Reviewed source at those crate versions uses terminal,
+file-lock, hostname, and descriptor/socket operations. None calls the
+extended-attribute functions affected by RUSTSEC-2026-0486. The separate
+maintenance notices remain tracked. [Rustix advisory](https://rustsec.org/advisories/RUSTSEC-2026-0486.html).
+
+Installed the exact baseline, Pydantic candidate, and rebuilt Polars
+candidate in three new dependency-only environments. All three
+`uv pip check` runs passed. These environments use public PyArrow and
+DuckDB wheels and contain no BioMiner application wheel. They support
+the bounded synthetic comparisons in Phase 3.
