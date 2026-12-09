@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "native_base_git_sha": "3457d07feeb0526e074ae08e14d30a891c1dfb11",
+  "native_metadata_poller_sha256": "e0f12e00c6580d2c96e57d21b2f0568aebee4440632d361bac272801f2c663fd",
+  "adapter_base_sha256": {
+    "crawl.py": "d3b548461d3f40e6c51ad915aa7cb191a4b58dc3961e1b861e512f8ee22fce47",
+    "scoped_queue.py": "a92505446d0c3600d34ac84379194902a25f44cc98cb8f62712d01652574e4a0"
+  },
+  "deployed_adapter_sha256": {
+    "crawl.py": "0cae4a49f943b29686d77604a01fbf3709ca938373d3c52babb1b4197a63ab49",
+    "scoped_queue.py": "fa8181ecb3a372918f9af83f477dc171051852fdd7134fa06788b321403ae12d"
+  },
+  "packaging_difference": "startup_recovery defines the same fixed GLOBAL_REGION label instead of importing the private adapter vocabulary module",
+  "files": {
+    "__init__.py": "bbe3e75bb3c0d3c88bbd02035e36550704c3628547c40bd66797aa41355d02e2",
+    "adapter-integration.patch": "35d1481cfda9edab3e4344db1dac27af587dc7a676113b658f6c63f34533a410",
+    "local_schema.py": "c1efe362cbfeb2b62b78f4a0b1638fa4665b43b27ba3a5a86fab6480164bd534",
+    "native_schema_contract.json": "4ca36b68b899498e9e81e1c573e456fbf4c62b0d47800892a0a8f0f5dafeb747",
+    "runtime_summary.py": "263641706b02d256033b1dea9d5cb9580afc08792a08798dc26f77c0adaa6c77",
+    "startup_recovery.py": "0f60bce645eb01963c4784c5c0a5d2626467ef0d94ba6689cc965f6cd1937528",
+    ".gitattributes": "a68c8588de4aa3d8d855c605c3fb05d5a465b59781b8baef1d2bba2120146120"
+  }
+}
