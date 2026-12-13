@@ -1,0 +1,198 @@
+{
+  "schema_version": 1,
+  "producer": "Disposable empty MetadataPollState; generated once at build time",
+  "native_metadata_poller_sha256": "e0f12e00c6580d2c96e57d21b2f0568aebee4440632d361bac272801f2c663fd",
+  "tables": {
+    "api_call_ledger": {
+      "id": "INTEGER",
+      "endpoint": "TEXT",
+      "work_item_id": "TEXT",
+      "status": "TEXT",
+      "created_at": "REAL",
+      "started_at": "REAL",
+      "finished_at": "REAL",
+      "duration_sec": "REAL",
+      "http_status": "INTEGER"
+    },
+    "canonical_keywords": {
+      "canonical_keyword_id": "TEXT",
+      "normalized_term": "TEXT",
+      "canonical_keyword_id_source": "TEXT",
+      "canonical_term": "TEXT",
+      "effective_trust_tier": "TEXT",
+      "first_seen_at": "TEXT",
+      "last_seen_at": "TEXT"
+    },
+    "flickr_logical_queries": {
+      "logical_query_id": "TEXT",
+      "canonical_keyword_id": "TEXT",
+      "search_field": "TEXT",
+      "effective_trust_tier": "TEXT",
+      "status": "TEXT",
+      "last_completed_upload_date": "TEXT",
+      "created_at": "TEXT",
+      "updated_at": "TEXT"
+    },
+    "flickr_physical_requests": {
+      "physical_request_id": "TEXT",
+      "logical_query_id": "TEXT",
+      "search_field": "TEXT",
+      "lane": "TEXT",
+      "min_upload_date": "TEXT",
+      "max_upload_date": "TEXT",
+      "bbox": "TEXT",
+      "page": "INTEGER",
+      "status": "TEXT",
+      "retry_count": "INTEGER",
+      "error": "TEXT",
+      "created_at": "TEXT",
+      "completed_at": "TEXT"
+    },
+    "flickr_query_results": {
+      "query_execution_id": "TEXT",
+      "physical_request_id": "TEXT",
+      "logical_query_id": "TEXT",
+      "source": "TEXT",
+      "flickr_photo_id": "TEXT",
+      "first_seen_at": "TEXT"
+    },
+    "flickr_work_items": {
+      "work_item_id": "TEXT",
+      "status": "TEXT",
+      "query_json": "TEXT",
+      "lane": "TEXT",
+      "page": "INTEGER",
+      "per_page": "INTEGER",
+      "split_depth": "INTEGER",
+      "split_priority": "INTEGER",
+      "split_reason": "TEXT",
+      "parent_query_hash": "TEXT",
+      "parent_total": "INTEGER",
+      "date_kind": "TEXT",
+      "min_date": "TEXT",
+      "max_date": "TEXT",
+      "bbox_index": "INTEGER",
+      "slice_index": "INTEGER",
+      "bbox_label": "TEXT",
+      "term": "TEXT",
+      "search_field": "TEXT",
+      "query_language": "TEXT",
+      "term_type": "TEXT",
+      "term_confidence": "TEXT",
+      "trust_tier": "TEXT",
+      "effective_trust_tier": "TEXT",
+      "logical_query_id": "TEXT",
+      "canonical_keyword_id": "TEXT",
+      "query_hash": "TEXT",
+      "registry_version": "TEXT",
+      "query_definition_id": "TEXT",
+      "accepted_taxon_key": "TEXT",
+      "accepted_scientific_name": "TEXT",
+      "family_key": "TEXT",
+      "genus_key": "TEXT",
+      "species_key": "TEXT",
+      "query_priority": "INTEGER",
+      "claimed_at": "TEXT",
+      "completed_at": "TEXT",
+      "error": "TEXT",
+      "records_returned": "INTEGER",
+      "response_total": "INTEGER",
+      "response_pages": "INTEGER",
+      "response_page": "INTEGER",
+      "response_perpage": "INTEGER",
+      "created_at": "TEXT"
+    },
+    "image_triage_queue": {
+      "source": "TEXT",
+      "flickr_photo_id": "TEXT",
+      "image_url": "TEXT",
+      "image_url_kind": "TEXT",
+      "source_record_hash": "TEXT",
+      "status": "TEXT",
+      "created_at": "TEXT"
+    },
+    "keyword_associations": {
+      "keyword_id": "TEXT",
+      "canonical_keyword_id": "TEXT",
+      "query_definition_id": "TEXT",
+      "accepted_taxon_id": "TEXT",
+      "original_trust_tier": "TEXT",
+      "source": "TEXT",
+      "name_class": "TEXT",
+      "language": "TEXT",
+      "registry_version": "TEXT",
+      "first_seen_at": "TEXT",
+      "last_seen_at": "TEXT"
+    },
+    "photo_keyword_evidence": {
+      "source": "TEXT",
+      "flickr_photo_id": "TEXT",
+      "keyword_id": "TEXT",
+      "canonical_keyword_id": "TEXT",
+      "query_execution_id": "TEXT",
+      "accepted_taxon_id": "TEXT",
+      "original_trust_tier": "TEXT",
+      "effective_trust_tier": "TEXT",
+      "search_field": "TEXT",
+      "match_basis": "TEXT",
+      "returned_by_query": "INTEGER",
+      "metadata_match": "INTEGER",
+      "first_seen_at": "TEXT",
+      "last_seen_at": "TEXT"
+    },
+    "source_record_image_urls": {
+      "source": "TEXT",
+      "flickr_photo_id": "TEXT",
+      "image_url": "TEXT",
+      "image_url_kind": "TEXT",
+      "first_seen_at": "TEXT"
+    },
+    "source_records": {
+      "source": "TEXT",
+      "flickr_photo_id": "TEXT",
+      "image_url": "TEXT",
+      "image_url_kind": "TEXT",
+      "source_record_hash": "TEXT",
+      "query_term": "TEXT",
+      "query_language": "TEXT",
+      "query_field": "TEXT",
+      "raw_json": "TEXT",
+      "created_at": "TEXT",
+      "text_search_terms_json": "TEXT",
+      "tag_search_terms_json": "TEXT",
+      "all_query_labels_json": "TEXT",
+      "query_definition_ids_json": "TEXT",
+      "accepted_taxon_keys_json": "TEXT",
+      "family_keys_json": "TEXT",
+      "genus_keys_json": "TEXT",
+      "species_keys_json": "TEXT",
+      "registry_versions_json": "TEXT",
+      "query_hit_count": "INTEGER",
+      "duplicate_query_hit_count": "INTEGER",
+      "last_seen_at": "TEXT"
+    }
+  },
+  "indexes": {
+    "flickr_query_results_logical_idx": {
+      "table": "flickr_query_results",
+      "columns": [
+        "logical_query_id",
+        "source",
+        "flickr_photo_id"
+      ]
+    },
+    "keyword_associations_canonical_idx": {
+      "table": "keyword_associations",
+      "columns": [
+        "canonical_keyword_id"
+      ]
+    },
+    "photo_keyword_evidence_photo_idx": {
+      "table": "photo_keyword_evidence",
+      "columns": [
+        "source",
+        "flickr_photo_id"
+      ]
+    }
+  }
+}

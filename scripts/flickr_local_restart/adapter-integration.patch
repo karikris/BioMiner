@@ -1,0 +1,229 @@
+--- a/code/crawl.py
++++ b/code/crawl.py
+@@ -35,7 +35,7 @@
+ import biominer.flickr_fetch.enrichment as enrichment_policy
+ 
+ from biominer.common.status import CLAIMED, COMPLETED, FAILED, PENDING
+-from biominer.flickr_fetch.enrichment import FlickrEnrichmentState
++from local_schema import LocalEnrichmentState as FlickrEnrichmentState
+ from biominer.flickr_fetch.metadata_poller import MetadataPollState, _insert_work_item
+ from biominer.flickr_fetch.query_planner import (
+     FlickrQuery, FLICKR_SEARCH_RESULT_WINDOW, flickr_search_params,
+@@ -50,6 +50,8 @@
+ from scoped_queue import ScopedMetadataPollState, QUERY_SCOPE_SQL
+ from global_vocabulary import GLOBAL_REGION, GENERIC_PRIORITY
+ from group_pools import GroupWork, PriorityGroups, POOL, validate_groups
++from startup_recovery import StartupProgress, ensure_scopes, ensure_source_urls, preserve_source_rows
++from runtime_summary import ensure_summary, read_summary
+ 
+ SEARCH = 'flickr.photos.search'
+ INFO = 'flickr.photos.getInfo'
+@@ -163,7 +165,7 @@
+ 
+ 
+ class Coordinator:
+-    def __init__(self, root, *, client=None):
++    def __init__(self, root, *, client=None, startup=None):
+         self.root = Path(root)
+         self.config = json.loads((self.root / 'config.json').read_text())
+         self.discovery_only = self.config.get('image_discovery_only', False)
+@@ -180,6 +182,8 @@
+         if isinstance(self.worker_count, bool) or not isinstance(self.worker_count, int) or not 1 <= self.worker_count <= 8:
+             raise ValueError('Worker count must be an integer from 1 through 8')
+         group_configuration = validate_groups(self.config)
++        self.startup = startup or StartupProgress(self.root, run_id=self.config['run_id'])
++        self.startup('schema', force=True)
+         self.control_thread = threading.get_ident()
+         self.stop_workers = threading.Event()
+         self.inflight = {}
+@@ -265,22 +269,23 @@
+                 bytes INTEGER NOT NULL,created_at REAL NOT NULL);
+               CREATE INDEX IF NOT EXISTS api_call_time ON api_call_ledger(created_at);
+               CREATE INDEX IF NOT EXISTS search_claim_status ON flickr_work_items(status,query_priority,split_depth,page);
++              CREATE INDEX IF NOT EXISTS search_logical_status ON flickr_work_items(logical_query_id,status,page,split_depth,lane);
+               CREATE INDEX IF NOT EXISTS metadata_claim_status ON flickr_enrichment_work_items(status,endpoint,next_attempt_at,created_at);
+             ''')
+-            db.execute('''INSERT OR IGNORE INTO photo_discovery_scopes
+-              SELECT photo_id,CASE WHEN json_extract(query_json,'$.source_kind')='flickr_group_pool' THEN 'group_pool'
+-                WHEN json_extract(query_json,'$.region')=? THEN 'global_geotagged'
+-                WHEN json_extract(query_json,'$.has_geo')=0 THEN 'non_geotagged' ELSE 'geotagged' END
+-              FROM discovery_photos''',(GLOBAL_REGION,))
+-            db.execute('''INSERT OR IGNORE INTO query_scopes
+-              SELECT logical_query_id,CASE WHEN json_extract(query_json,'$.region')=? THEN 'global_geotagged'
+-                WHEN lane='normal_page' THEN 'non_geotagged' ELSE 'geotagged' END
+-              FROM flickr_work_items WHERE logical_query_id IS NOT NULL''',(GLOBAL_REGION,))
++        with self.connect() as db:
++            with preserve_source_rows(db):
++                ensure_source_urls(db, progress=self.startup, stop=lambda: STOP)
++                ensure_scopes(db, progress=self.startup, stop=lambda: STOP)
++                ensure_summary(db, progress=self.startup, stop=lambda: STOP)
++        if STOP:
++            raise KeyboardInterrupt
+         # Only one coordinator holds the external run lock. Recover its interrupted claims.
++        self.startup('recovering_claims')
+         with self.connect() as db:
+             db.execute('UPDATE flickr_work_items SET status=?, claimed_at=NULL WHERE status=?', (PENDING, CLAIMED))
+             db.execute('UPDATE flickr_enrichment_work_items SET status=?, claimed_at=NULL WHERE status=?', (PENDING, CLAIMED))
+         self.groups = PriorityGroups(self) if group_configuration else None
++        self.startup('initialized', force=True)
+ 
+     @contextmanager
+     def connect(self):
+@@ -943,26 +948,22 @@
+             return
+         self.last_status = time.monotonic()
+         with self.connect() as db:
+-            work = dict(db.execute('SELECT status,count(*) FROM flickr_work_items GROUP BY status').fetchall())
+-            meta = {endpoint: dict(db.execute('SELECT status,count(*) FROM flickr_enrichment_work_items WHERE endpoint=? GROUP BY status', (endpoint,)).fetchall()) for endpoint in (INFO, GEO, COMMENTS, SIZES)}
+-            admissions = dict(db.execute('SELECT status,count(*) FROM au_admission GROUP BY status').fetchall())
+-            discovered = db.execute('SELECT count(*) FROM discovery_photos').fetchone()[0]
+-            observations = db.execute('SELECT count(*) FROM discovery_observations').fetchone()[0]
++            summary = read_summary(db)
++            work, meta = summary['work'], summary['meta']
++            admissions, discovered = summary['admissions'], summary['discovered']
++            observations = summary['observations']
+             parts = [dict(row) for row in db.execute('SELECT * FROM output_parts ORDER BY created_at')]
+-            gaps = dict(db.execute('SELECT reason,count(*) FROM coverage_gaps GROUP BY reason').fetchall())
+-            initial = db.execute('SELECT count(*) FROM flickr_work_items WHERE page=1 AND split_depth=0 AND status=?', (COMPLETED,)).fetchone()[0]
+-            initial_total = db.execute('SELECT count(*) FROM flickr_work_items WHERE page=1 AND split_depth=0').fetchone()[0]
+-            scoped_search = {scope: {
+-                'initial': dict(db.execute(f'SELECT status,count(*) FROM flickr_work_items WHERE {QUERY_SCOPE_SQL}=? AND page=1 AND split_depth=0 GROUP BY status',(scope,))),
+-                'all_work': dict(db.execute(f'SELECT status,count(*) FROM flickr_work_items WHERE {QUERY_SCOPE_SQL}=? GROUP BY status',(scope,))),
+-            } for scope in ['geotagged','non_geotagged','global_geotagged']}
+-            nong_admissions = dict(db.execute('SELECT status,count(*) FROM nongeo_admission GROUP BY status'))
++            gaps, initial = summary['gaps'], summary['initial']
++            initial_total, scoped_search = summary['initial_total'], summary['scoped_search']
++            nong_admissions = summary['nong_admissions']
+             nong_parts = [dict(row) for row in db.execute('SELECT * FROM nongeo_output_parts ORDER BY created_at')]
+-            global_admissions = dict(db.execute('SELECT status,count(*) FROM global_geo_admission GROUP BY status'))
++            global_admissions = summary['global_admissions']
+             global_parts = [dict(row) for row in db.execute('SELECT * FROM global_geo_output_parts ORDER BY created_at')]
+         status = {
+             'run_id': self.config['run_id'], 'pid': os.getpid(), 'updated_at_utc': now_iso(),
+             'stage': stage, 'last_success_at_utc': self.last_success,
++            'metrics_current': True,
++            'startup_elapsed_seconds': getattr(self, 'startup_elapsed_seconds', None),
+             'phase': 'image_discovery' if self.discovery_only else 'full_collection',
+             'active_api_endpoints': ([POOL] if self.groups is not None else []) + ([SEARCH] if self.discovery_only else [SEARCH, INFO, COMMENTS, GEO, SIZES]),
+             'metadata_deferred': self.discovery_only,
+@@ -1167,13 +1168,25 @@
+             keeper.close()
+ 
+     def _run_dispatcher(self):
++        if STOP:
++            raise KeyboardInterrupt
++        self.startup('seeding_queries')
+         self.seed_scope('Australia', '23424748')
+         self.seed_nongeo()
+         self.seed_global()
++        if STOP:
++            raise KeyboardInterrupt
+         if self.species_name_order:
++            self.startup('species_priorities')
+             self.poll.prepare_species_name_order()
+         if not self.discovery_only:
++            if STOP:
++                raise KeyboardInterrupt
++            self.startup('global_backfill')
+             self.backfill_global()
++        self.startup_elapsed_seconds = round(time.monotonic()-self.startup.started,3)
++        self.startup('ready', force=True)
++        self.status('running', force=True)
+         cycle = [SEARCH] if self.discovery_only else [SEARCH] * 6 + [INFO, COMMENTS, INFO, GEO, SIZES]
+         turn = 0
+         stopped_stage = 'stopped_resumable'
+@@ -1283,12 +1296,18 @@
+         signal.signal(signal.SIGTERM, request_stop)
+         signal.signal(signal.SIGINT, request_stop)
+         coordinator = None
++        startup = StartupProgress(root, run_id=config['run_id'])
++        # Keep the WAL attached throughout initialization, not only dispatch.
++        keeper = sqlite3.connect(root/'work.sqlite', timeout=60, isolation_level=None)
++        keeper.execute('PRAGMA journal_mode=WAL')
+         try:
+-            coordinator = Coordinator(root)
++            coordinator = Coordinator(root, startup=startup)
+             coordinator.run()
+         except KeyboardInterrupt:
+             if coordinator is not None:
+                 coordinator.status('stopped_resumable', force=True)
++            else:
++                startup('stopped_resumable', force=True)
+             return 0
+         except Exception as error:
+             # Store only type + explicitly sanitized application errors.
+@@ -1296,11 +1315,14 @@
+             atomic_json(root / 'fatal.json', {'at': now_iso(), 'error_type': type(error).__name__, 'message': safe})
+             if coordinator is not None:
+                 coordinator.status('stopped_error', force=True)
++            else:
++                startup('stopped_error', force=True, error_type=type(error).__name__)
+             print(canonical({'at': now_iso(), 'event': 'collector_stopped_error', 'error_type': type(error).__name__, 'message': safe}), flush=True)
+             return 78 if isinstance(error, RuntimeError) else 1
+         finally:
+             if coordinator is not None:
+                 coordinator.client.close()
++            keeper.close()
+     return 0
+ 
+ 
+--- a/code/scoped_queue.py
++++ b/code/scoped_queue.py
+@@ -1,6 +1,7 @@
+ """Lane-scoped native queue claims, sharing the existing durable call budget."""
+ from datetime import UTC, datetime
+ import json
++import hashlib
+ import time
+ import threading
+ 
+@@ -10,11 +11,17 @@
+ from biominer.flickr_fetch.query_planner import FlickrQuery
+ from global_vocabulary import GENERIC_PRIORITY
+ from keyword_matcher import KeywordMatcher
++from local_schema import validate_native_schema
+ 
+ QUERY_SCOPE_SQL = "COALESCE((SELECT scope FROM query_scopes s WHERE s.logical_query_id=flickr_work_items.logical_query_id),CASE WHEN lane='normal_page' THEN 'non_geotagged' ELSE 'geotagged' END)"
+ 
+ 
+ class ScopedMetadataPollState(MetadataPollState):
++    def _init_db(self):
++        # Existing-schema validation never reruns native legacy URL backfill.
++        if not validate_native_schema(self.path):
++            super()._init_db()
++
+     def __init__(self, path, *, fast_keyword_matching=False):
+         self._local = threading.local()
+         self.fast_keyword_matching = fast_keyword_matching
+@@ -61,6 +68,22 @@
+                 keyword_id TEXT PRIMARY KEY, name_count INTEGER NOT NULL)''')
+             db.execute('CREATE INDEX IF NOT EXISTS keyword_species_priority_by_count ON keyword_species_priority(name_count DESC)')
+             db.execute('CREATE INDEX IF NOT EXISTS flickr_work_status_keyword ON flickr_work_items(status,canonical_keyword_id)')
++            db.execute('''CREATE TABLE IF NOT EXISTS species_priority_ready (
++                name TEXT PRIMARY KEY, fingerprint TEXT NOT NULL)''')
++            fingerprint = hashlib.sha256(b'species-name-priority-v1')
++            for row in db.execute('''SELECT canonical_keyword_id,accepted_taxon_id,name_class
++                FROM keyword_associations ORDER BY keyword_id'''):
++                fingerprint.update(json.dumps(tuple(row),ensure_ascii=False,separators=(',',':')).encode())
++                fingerprint.update(b'\n')
++            for row in db.execute('''SELECT DISTINCT canonical_keyword_id FROM flickr_work_items
++                WHERE canonical_keyword_id IS NOT NULL ORDER BY canonical_keyword_id'''):
++                fingerprint.update(json.dumps(tuple(row),ensure_ascii=False,separators=(',',':')).encode())
++                fingerprint.update(b'\n')
++            digest = fingerprint.hexdigest()
++            previous = db.execute("SELECT fingerprint FROM species_priority_ready WHERE name='current'").fetchone()
++            if previous and previous[0] == digest:
++                db.execute('COMMIT')
++                return
+             db.execute('DELETE FROM keyword_species_priority')
+             db.execute('''INSERT INTO keyword_species_priority
+                 WITH species AS (
+@@ -81,6 +104,8 @@
+                 )
+                 SELECT k.canonical_keyword_id, coalesce(r.name_count,-1)
+                 FROM keywords k LEFT JOIN ranked r USING(canonical_keyword_id)''')
++            db.execute('''INSERT INTO species_priority_ready VALUES ('current',?)
++                ON CONFLICT(name) DO UPDATE SET fingerprint=excluded.fingerprint''',(digest,))
+             db.execute('COMMIT')
+ 
+     def highest_pending_name_count(self, scopes):
